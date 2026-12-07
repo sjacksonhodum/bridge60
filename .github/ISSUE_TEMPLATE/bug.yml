@@ -1,0 +1,26 @@
+name: 🐛 Bug report
+description: Something doesn't work with your HD60 S.
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: macOS version, Mac model (Apple Silicon / Intel), OBS version
+    validations:
+      required: true
+  - type: input
+    id: source
+    attributes:
+      label: What's plugged into the HD60 S, and at what resolution?
+  - type: textarea
+    id: log
+    attributes:
+      label: OBS log
+      description: Menu bar icon → OBS Plugin → Show OBS Logs. Paste the lines containing [bridge60], or attach the whole file.
+      render: text

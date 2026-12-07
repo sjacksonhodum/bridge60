@@ -1,0 +1,24 @@
+name: 🎮 Support for another capture card
+description: Request support for a different (legacy) capture card.
+title: "Card support: "
+labels: ["hardware"]
+body:
+  - type: input
+    id: card
+    attributes:
+      label: Card model
+      placeholder: e.g. Elgato HD60 (non-S), Game Capture HD
+    validations:
+      required: true
+  - type: textarea
+    id: usb
+    attributes:
+      label: USB info
+      description: Paste the output of `system_profiler SPUSBDataType | grep -A12 -i elgato` (macOS) or `lsusb` (Linux).
+      render: text
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Can you help?
+      options:
+        - label: I can capture a USB trace with the card's official software (see docs/CAPTURING.md)

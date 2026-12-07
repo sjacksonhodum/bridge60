@@ -1,0 +1,35 @@
+name: 🐧 I want a Linux version
+description: Vote for Linux support. With enough requests it will be added.
+title: "Linux support request"
+labels: ["linux", "feature request"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks! Linux support gets built once enough people ask for it.
+        **If an issue like this already exists, please 👍 it instead of opening a new one.**
+  - type: input
+    id: distro
+    attributes:
+      label: Distro and version
+      placeholder: e.g. Ubuntu 24.04, Fedora 41, Arch, SteamOS
+    validations:
+      required: true
+  - type: input
+    id: obs
+    attributes:
+      label: OBS version and how you installed it
+      placeholder: e.g. 31.0 from Flatpak / PPA / distro package
+  - type: dropdown
+    id: card
+    attributes:
+      label: Which capture card do you have?
+      options:
+        - Elgato HD60 S
+        - Other (please describe below)
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything else? (what you'd use it for, willing to help test, etc.)
