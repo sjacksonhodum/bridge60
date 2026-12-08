@@ -30,6 +30,7 @@ struct B60Settings: Codable, Equatable {
     var fps_limit = 60             // 60 | 30
     var audio = true
     var crop_mode = "none"         // "none" | "4:3" | "custom"
+    var deinterlace = "auto"       // "auto" (Yadif 2x for interlaced input) | "off"
     var crop_left = 0, crop_right = 0, crop_top = 0, crop_bottom = 0
 
     static func load() -> B60Settings {
@@ -42,6 +43,7 @@ struct B60Settings: Codable, Equatable {
         if let v = obj["fps_limit"] as? Int { s.fps_limit = v }
         if let v = obj["audio"] as? Bool { s.audio = v }
         if let v = obj["crop_mode"] as? String { s.crop_mode = v }
+        if let v = obj["deinterlace"] as? String { s.deinterlace = v }
         if let v = obj["crop_left"] as? Int { s.crop_left = v }
         if let v = obj["crop_right"] as? Int { s.crop_right = v }
         if let v = obj["crop_top"] as? Int { s.crop_top = v }
@@ -286,6 +288,9 @@ struct StatusView: View {
                     ? "\(s.input_width)×\(s.input_height), \(String(format: "%.2f", s.fps)) fps \(s.interlaced ? "interlaced" : "progressive")" : "—")
                 row("Output to OBS", live && s.state == "streaming"
                     ? "\(s.output_width)×\(s.output_height), \(s.output_fps) fps, YUY2 uncompressed" : "—")
+                if live && s.state == "streaming" && s.interlaced {
+                    row("Deinterlacing", b.settings.deinterlace == "auto" ? "Yadif 2x in OBS (30 frames → 60 fps)" : "Off (combing on motion)")
+                }
                 row("Input color", live && !s.input_colorspace.isEmpty ? s.input_colorspace : "—")
                 row("Color range", b.settings.color_range == "expanded" ? "Expanded (0–255)" : "Standard (16–235)")
                 row("Audio", !b.settings.audio ? "Disabled" : (live ? "48 kHz stereo PCM" : "—"))
@@ -377,6 +382,12 @@ struct PictureTab: View {
     @EnvironmentObject var b: Bridge60
     var body: some View {
         Form {
+            Picker("Deinterlacing", selection: $b.settings.deinterlace) {
+                Text("Automatic (Yadif 2x)").tag("auto")
+                Text("Off").tag("off")
+            }
+            Text("Interlaced sources (1080i) show combing on moving edges. Automatic turns on OBS's deinterlacer for them, giving smooth 60 fps motion. You can also change it in OBS: right-click the source → Deinterlacing.")
+                .font(.caption).foregroundStyle(.secondary)
             Picker("Crop", selection: $b.settings.crop_mode) {
                 Text("None").tag("none")
                 Text("4:3 (remove side bars)").tag("4:3")

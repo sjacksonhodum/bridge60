@@ -38,6 +38,7 @@ Open them from the menu bar icon → **Settings…**, or the *Open bridge60 sett
 | HDMI Color Range | *Standard* (16–235, most consoles) or *Expanded* (0–255, PCs and consoles set to "Full" RGB). Pick whichever doesn't make blacks look grey or crushed. |
 | Allow 60 fps | Off = 30 fps output (every other frame). |
 | Crop | *None*, *4:3* (removes side bars from 4:3 content) or *Custom* pixel crop. |
+| Deinterlacing | *Automatic* (default) turns on OBS's Yadif 2x deinterlacer when the input is interlaced (1080i), so moving edges don't show comb lines and motion plays at 60 fps. *Off* leaves it to you (right-click the source → Deinterlacing). |
 | Capture HDMI audio | 48 kHz stereo PCM, sent as the source's audio track. |
 
 Elgato's *Quality*, *Profile/bitrate* and *Hardware encoder* settings don't exist here because bridge60 hands OBS uncompressed video. Encoding is set in **OBS → Settings → Output**. For picture adjustments use OBS filters (Color Correction, Scale/Aspect), and for A/V sync use OBS's Advanced Audio Properties.

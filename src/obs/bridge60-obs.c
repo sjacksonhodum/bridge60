@@ -15,7 +15,7 @@
 #include <unistd.h>
 #include "../hd60s.h"
 
-#define BRIDGE60_VERSION "0.1.1"
+#define BRIDGE60_VERSION "0.1.2"
 
 OBS_DECLARE_MODULE()
 OBS_MODULE_USE_DEFAULT_LOCALE("bridge60", "en-US")
@@ -29,6 +29,7 @@ typedef struct {
   int fps_limit;       // 60 or 30
   bool audio;          // forward HDMI audio
   int crop_mode;       // 0 none, 1 = 4:3 center, 2 = custom
+  bool deinterlace;    // auto-enable OBS's Yadif 2x deinterlacer for interlaced input
   int crop_l, crop_r, crop_t, crop_b;
 } b60_settings;
 
@@ -47,6 +48,8 @@ static struct {
   int out_w, out_h;
 
   obs_source_t *sources[8];
+  bool auto_deint[8];
+  bool in_interlaced; int in_height; // last reported input format  // we switched deinterlacing on for this source (so we may switch it off)
   int nsources;
 
   pthread_t thread;
@@ -56,7 +59,7 @@ static struct {
 
 static void default_settings(b60_settings *s) {
   memset(s, 0, sizeof *s);
-  s->enabled = true; s->full_range = false; s->fps_limit = 60; s->audio = true;
+  s->enabled = true; s->full_range = false; s->fps_limit = 60; s->audio = true; s->deinterlace = true;
 }
 
 static void support_dir(struct dstr *out) {
@@ -74,6 +77,7 @@ static void write_default_settings(void) {
   obs_data_set_string(d, "color_range", "standard");
   obs_data_set_int(d, "fps_limit", 60);
   obs_data_set_bool(d, "audio", true);
+  obs_data_set_string(d, "deinterlace", "auto");
   obs_data_set_string(d, "crop_mode", "none");
   obs_data_set_int(d, "crop_left", 0); obs_data_set_int(d, "crop_right", 0);
   obs_data_set_int(d, "crop_top", 0); obs_data_set_int(d, "crop_bottom", 0);
@@ -98,6 +102,7 @@ static bool load_settings(void) {
   s.full_range = strcmp(obs_data_get_string(d, "color_range"), "expanded") == 0;
   int fl = (int)obs_data_get_int(d, "fps_limit"); s.fps_limit = (fl == 30) ? 30 : 60;
   if (obs_data_has_user_value(d, "audio")) s.audio = obs_data_get_bool(d, "audio");
+  s.deinterlace = strcmp(obs_data_get_string(d, "deinterlace"), "off") != 0;
   const char *cm = obs_data_get_string(d, "crop_mode");
   s.crop_mode = !strcmp(cm, "4:3") ? 1 : !strcmp(cm, "custom") ? 2 : 0;
   s.crop_l = (int)obs_data_get_int(d, "crop_left") & ~1;  // keep YUY2 pairs aligned
@@ -168,9 +173,35 @@ static void on_log(void *u, const char *msg) {
 
 static void set_state(const char *s) { pthread_mutex_lock(&g.mx); snprintf(g.state, sizeof g.state, "%s", s); pthread_mutex_unlock(&g.mx); }
 
+// Interlaced (1080i) input arrives as woven frames: field 0 on even rows (earlier in time),
+// field 1 on odd rows. Turn on OBS's Yadif 2x (top field first) so motion doesn't comb, and
+// turn it back off for progressive input - but never override a mode the user picked.
+static void update_deinterlacing(void) {
+  pthread_mutex_lock(&g.mx);
+  bool streaming = g.dev && !strcmp(g.state, "streaming") && g.in_height > 0;
+  bool want = streaming && g.in_interlaced && g.cfg.deinterlace;
+  bool progressive = streaming && !g.in_interlaced;
+  for (int i = 0; i < g.nsources; i++) {
+    obs_source_t *s = g.sources[i];
+    enum obs_deinterlace_mode mode = obs_source_get_deinterlace_mode(s);
+    if (want && mode == OBS_DEINTERLACE_MODE_DISABLE && !g.auto_deint[i]) {
+      obs_source_set_deinterlace_mode(s, OBS_DEINTERLACE_MODE_YADIF_2X);
+      obs_source_set_deinterlace_field_order(s, OBS_DEINTERLACE_FIELD_ORDER_TOP);
+      g.auto_deint[i] = true;
+      blog(LOG_INFO, "[bridge60] interlaced input: enabled Yadif 2x deinterlacing");
+    } else if (g.auto_deint[i] && (progressive || !g.cfg.deinterlace) && mode == OBS_DEINTERLACE_MODE_YADIF_2X) {
+      obs_source_set_deinterlace_mode(s, OBS_DEINTERLACE_MODE_DISABLE);
+      g.auto_deint[i] = false;
+      blog(LOG_INFO, "[bridge60] deinterlacing switched off (%s)", progressive ? "progressive input" : "disabled in settings");
+    }
+  }
+  pthread_mutex_unlock(&g.mx);
+}
+
 static void write_status(void) {
   hd60s_stats st; hd60s_get_stats(g.dev, &st);
   pthread_mutex_lock(&g.mx);
+  g.in_interlaced = st.interlaced; g.in_height = st.height;
   obs_data_t *d = obs_data_create();
   obs_data_set_string(d, "version", BRIDGE60_VERSION);
   obs_data_set_string(d, "state", g.state);
@@ -231,6 +262,7 @@ static void *manager(void *arg) {
       if (g.dev) set_state(os_gettime_ns() - g.last_frame_ns < 1000000000ULL ? "streaming" : "no_signal");
       // Follow source changes (e.g. RGB console -> YCbCr camera) by re-reading the AVI InfoFrame.
       if (g.dev && now - g.last_input_poll > 2000000000ULL) { hd60s_poll_input(g.dev); g.last_input_poll = now; }
+      update_deinterlacing();
     }
 
     // fps over the last ~second
@@ -259,7 +291,7 @@ static const char *src_name(void *u) { (void)u; return "Elgato HD60 S (bridge60)
 static void *src_create(obs_data_t *settings, obs_source_t *source) {
   (void)settings;
   pthread_mutex_lock(&g.mx);
-  if (g.nsources < 8) g.sources[g.nsources++] = source;
+  if (g.nsources < 8) { g.auto_deint[g.nsources] = false; g.sources[g.nsources++] = source; }
   pthread_mutex_unlock(&g.mx);
   os_event_signal(g.wake);
   return source;
@@ -268,7 +300,7 @@ static void *src_create(obs_data_t *settings, obs_source_t *source) {
 static void src_destroy(void *data) {
   pthread_mutex_lock(&g.mx);
   for (int i = 0; i < g.nsources; i++)
-    if (g.sources[i] == data) { g.sources[i] = g.sources[--g.nsources]; break; }
+    if (g.sources[i] == data) { --g.nsources; g.sources[i] = g.sources[g.nsources]; g.auto_deint[i] = g.auto_deint[g.nsources]; g.auto_deint[g.nsources] = false; break; }
   pthread_mutex_unlock(&g.mx);
   os_event_signal(g.wake);
 }
