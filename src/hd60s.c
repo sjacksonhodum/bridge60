@@ -19,6 +19,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <math.h>
 #ifdef __APPLE__
 #include <mach/mach_time.h>
 #else
@@ -63,6 +64,14 @@ struct hd60s {
   int16_t audio_buf[AUDIO_CHUNK * 2];
   int audio_frames;
   uint64_t frames_out, bad_lines;
+  int in_colorspace;   // HD60S_CS_* of the HDMI input, -1 = unknown
+  int csc_applied;     // which matrix is loaded (-1 = none yet)
+  int audio_param;     // chip 0xD4 reg 0x002A: audio packing interval (timing dependent)
+  uint64_t lines_total; // all SAV codes seen (active + blanking lines)
+  uint64_t cal_t0, cal_samples0, cal_lines0;
+  pthread_mutex_t ctl_mx; // serialises receiver register access
+  FILE *dump;          // HD60S_DUMP=<file>: raw stream for debugging (first 200 MB)
+  size_t dumped;
 };
 
 static uint64_t now_ns(void) {
@@ -163,6 +172,7 @@ static void handle_code(hd60s *d) {
   if (c[1] == 0x00 && c[2] == 0x00) { // timing reference
     uint8_t xy = c[3];
     if (xy & 0x10) return;            // EAV: ignore, SAV delimits lines
+    d->lines_total++;
     int vblank = (xy & 0x20) != 0, field = (xy & 0x40) != 0;
     end_line(d);
     if (vblank) {
@@ -211,8 +221,11 @@ static void LIBUSB_CALL iso_cb(struct libusb_transfer *t) {
   if (t->status == LIBUSB_TRANSFER_COMPLETED) {
     for (int i = 0; i < t->num_iso_packets; i++) {
       struct libusb_iso_packet_descriptor *pd = &t->iso_packet_desc[i];
-      if (pd->actual_length)
-        parse(d, libusb_get_iso_packet_buffer_simple(t, i), pd->actual_length);
+      if (pd->actual_length) {
+        const uint8_t *pkt = libusb_get_iso_packet_buffer_simple(t, i);
+        if (d->dump && d->dumped < (200u << 20)) { fwrite(pkt, 1, pd->actual_length, d->dump); d->dumped += pd->actual_length; }
+        parse(d, pkt, pd->actual_length);
+      }
     }
   } else if (t->status != LIBUSB_TRANSFER_CANCELLED) {
     logf_(d, "iso transfer status %d", t->status);
@@ -222,6 +235,87 @@ static void LIBUSB_CALL iso_cb(struct libusb_transfer *t) {
     logf_(d, "resubmit failed");
   }
   d->active_xfers--;
+}
+
+// ---------------------------------------------------------------- HDMI receiver registers
+// The receiver is reached through the bridge: writes are 0xC0/0x509C with [reg, value] (reg 0x00
+// selects the bank); reads are 0xC0/0x5066 OUT [0x9D, 0x01, reg] followed by a 1-byte IN.
+
+static int rx_write(hd60s *d, uint8_t reg, uint8_t val) {
+  uint8_t b[2] = {reg, val};
+  return libusb_control_transfer(d->h, 0x40, 0xc0, 0x509c, 0, b, 2, 500) == 2 ? 0 : -1;
+}
+
+static int rx_read(hd60s *d, uint8_t bank, uint8_t reg) {
+  uint8_t sel[3] = {0x9d, 0x01, reg}, v = 0;
+  if (rx_write(d, 0x00, bank)) return -1;
+  if (libusb_control_transfer(d->h, 0x40, 0xc0, 0x5066, 0, sel, 3, 500) != 3) return -1;
+  if (libusb_control_transfer(d->h, 0xc0, 0xc0, 0x5066, 0, &v, 1, 500) != 1) return -1;
+  return v;
+}
+
+// Colour-space converter settings (bank 0, regs 0x92-0xA4, plus reg 0x03), taken from
+// Game Capture HD traces. RGB sources get an RGB->YCbCr matrix; YCbCr sources get identity.
+static const uint8_t CSC_RGB[19] = {0x40, 0x08, 0x02, 0x03, 0x65, 0x7e, 0x28, 0x78, 0xb9, 0x0b,
+                                    0x65, 0x79, 0xd6, 0x7f, 0x45, 0x01, 0x27, 0x08, 0x02};
+static const uint8_t CSC_YUV[19] = {0x62, 0x10, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10,
+                                    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00};
+
+static const char *cs_name(int cs) {
+  switch (cs) {
+  case HD60S_CS_RGB: return "RGB";
+  case HD60S_CS_YUV422: return "YCbCr 4:2:2";
+  case HD60S_CS_YUV444: return "YCbCr 4:4:4";
+  case HD60S_CS_YUV420: return "YCbCr 4:2:0";
+  default: return "unknown";
+  }
+}
+
+// The bridge packs HDMI audio into the stream at an interval set by chip 0xD4 reg 0x002A, and the
+// right value depends on the video timing (Game Capture HD writes 0x6E for 1080p60, 0x37 for
+// 1080i60). Rather than hard-code a table, measure the delivered sample rate and rescale the
+// value until it lands on a standard rate. Output rate is inversely proportional to the value.
+static void calibrate_audio(hd60s *d) {
+  uint64_t now = now_ns(), samples = d->audio_samples, lines = d->lines_total;
+  double dt = (now - d->cal_t0) / 1e9;
+  uint64_t ds = samples - d->cal_samples0, dl = lines - d->cal_lines0;
+  d->cal_t0 = now; d->cal_samples0 = samples; d->cal_lines0 = lines;
+  if (dt < 1.0 || dt > 10.0 || dl < dt * 5000) return; // need a steady signal
+  double rate = ds / dt;
+  if (rate < 4000) return;                              // no audio (DVI / muted source)
+  if (fabs(rate - 48000) < 1500 || fabs(rate - 44100) < 1300) return; // already right
+  int p = (int)(d->audio_param * rate / 48000.0 + 0.5);
+  if (p < 8) p = 8; if (p > 250) p = 250;
+  if (p == d->audio_param) return;
+  uint8_t b[4] = {0xd4, 0x00, 0x2a, (uint8_t)p};
+  if (libusb_control_transfer(d->h, 0x40, 0xc0, 0x5066, 0, b, 4, 500) == 4) {
+    logf_(d, "audio arriving at %.0f Hz; packing interval 0x%02x -> 0x%02x", rate, d->audio_param, p);
+    d->audio_param = p;
+    d->cal_samples0 = d->audio_samples; d->cal_t0 = now_ns(); // fresh window after the change
+  }
+}
+
+int hd60s_poll_input(hd60s *d) {
+  if (!d) return -1;
+  pthread_mutex_lock(&d->ctl_mx);
+  int db1 = rx_read(d, 2, 0x0b); // AVI InfoFrame data byte 1: bits 6:5 = Y1:Y0
+  int cs = db1 < 0 ? -1 : (db1 >> 5) & 3;
+  if (cs != d->in_colorspace) logf_(d, "AVI InfoFrame byte 1 = %d -> input %s", db1, cs_name(cs));
+  if (cs >= 0) {
+    d->in_colorspace = cs;
+    int want = cs == HD60S_CS_RGB ? HD60S_CS_RGB : HD60S_CS_YUV444;
+    if (want != d->csc_applied) {
+      const uint8_t *m = want == HD60S_CS_RGB ? CSC_RGB : CSC_YUV;
+      int err = rx_write(d, 0x00, 0x00);
+      for (int i = 0; i < 19 && !err; i++) err = rx_write(d, 0x92 + i, m[i]);
+      if (!err) err = rx_write(d, 0x03, want == HD60S_CS_RGB ? 0xc8 : 0xc0);
+      if (!err) { d->csc_applied = want; logf_(d, "HDMI input is %s (AVI %02x), colour converter set", cs_name(cs), db1); }
+      else logf_(d, "failed to set colour converter");
+    }
+  }
+  calibrate_audio(d);
+  pthread_mutex_unlock(&d->ctl_mx);
+  return cs;
 }
 
 static int hexval(char c) { return c <= '9' ? c - '0' : (c | 32) - 'a' + 10; }
@@ -260,6 +354,10 @@ hd60s *hd60s_start(const hd60s_callbacks *cb) {
   hd60s *d = calloc(1, sizeof *d);
   if (cb) d->cb = *cb;
   d->frame = calloc(1, (size_t)MAX_W * 2 * MAX_H);
+  d->in_colorspace = -1; d->csc_applied = HD60S_CS_RGB; // the recorded init loads the RGB matrix
+  d->audio_param = 0x6e;                                 // value in the recorded (1080p60) init
+  pthread_mutex_init(&d->ctl_mx, NULL);
+  if (getenv("HD60S_DUMP")) d->dump = fopen(getenv("HD60S_DUMP"), "wb");
   if (libusb_init(&d->ctx)) { logf_(d, "libusb_init failed"); goto fail; }
   d->h = libusb_open_device_with_vid_pid(d->ctx, VID, PID);
   if (!d->h) { logf_(d, "HD60 S not found (is Game Capture HD still running?)"); goto fail; }
@@ -273,6 +371,7 @@ hd60s *hd60s_start(const hd60s_callbacks *cb) {
   logf_(d, "running init sequence (%zu steps)...", (size_t)HD60S_INIT_COUNT);
   if (run_init(d)) goto fail;
   logf_(d, "init done, starting stream");
+  hd60s_poll_input(d);
 
   d->running = 1;
   for (int i = 0; i < NUM_XFERS; i++) {
@@ -301,6 +400,7 @@ void hd60s_get_stats(hd60s *d, hd60s_stats *s) {
   s->frames = d->frames_out; s->bad_lines = d->bad_lines; s->audio_samples = d->audio_samples;
   s->width = d->last_width; s->height = d->last_height; s->interlaced = d->interlaced;
   s->audio_peak = d->audio_peak; d->audio_peak = 0;
+  s->in_colorspace = d->in_colorspace;
 }
 
 int hd60s_alive(hd60s *d) { return d && d->active_xfers > 0; }
@@ -317,5 +417,7 @@ void hd60s_stop(hd60s *d) {
   libusb_close(d->h);
   libusb_exit(d->ctx);
   logf_(d, "stopped (%llu frames, %llu bad lines)", d->frames_out, d->bad_lines);
+  pthread_mutex_destroy(&d->ctl_mx);
+  if (d->dump) fclose(d->dump);
   free(d->frame); free(d);
 }

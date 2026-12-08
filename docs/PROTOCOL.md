@@ -35,6 +35,27 @@ These notes were reverse engineered from Elgato Game Capture HD 2.11.14 on macOS
 
 The full init is about 3,600 requests and takes about 3.5 s. bridge60 replays it verbatim from [`src/init_seq.h`](../src/init_seq.h), keeping the original timing. Game Capture HD runs init twice: once, then again after it has read the input format. No firmware is uploaded; the 27 KB `ub530_v200819.bin` shipped with Game Capture HD is only used by its firmware *updater*.
 
+## Per-source settings (what a static replay gets wrong)
+
+The recorded init was captured with an RGB 1080p60 source, and two settings depend on the input:
+
+**Colour-space converter.** The HDMI receiver is I2C chip `0x9C`, reached through `0x509C` writes of `[reg, value]`, where reg `0x00` selects the bank. Reads are `0x5066` OUT `[0x9D, 0x01, reg]` followed by a 1-byte IN. Bank 0 regs `0x92`–`0xA4` (plus reg `0x03`) hold the CSC:
+
+| Input | reg 0x03 | 0x92 | 0x93–0xA4 |
+|---|---|---|---|
+| RGB | `c8` | `40` | RGB→YCbCr matrix `08 02 03 65 7e 28 78 b9 0b 65 79 d6 7f 45 01 27 08 02` |
+| YCbCr | `c0` | `62` | identity `10 00 00 00 00 00 00 00 10 00 00 00 00 00 00 00 10 00` |
+
+The input type comes from the source's AVI InfoFrame, stored at bank 2 regs `0x0B`–`0x0E` (`0x0B` = data byte 1; bits 6:5 = `00` RGB, `01` 4:2:2, `10` 4:4:4). With the RGB matrix on a YCbCr source, black (16,128,128) is converted as R=128 G=16 B=128, so the picture turns purple.
+
+**Audio packing interval.** Chip `0xD4`, 16-bit register `0x002A` (written as `0x5066` OUT `[D4 00 2A val]`), sets how often the bridge inserts audio into the stream. Game Capture HD writes `0x6E` for 1080p60 and `0x37` for 1080i60. With the wrong value, audio arrives at a multiple of the real rate (e.g. 24 kHz). The delivered rate is inversely proportional to the value, so bridge60 measures the sample rate every 2 s and rescales the value until it lands on 48 or 44.1 kHz.
+
+After streaming starts, Game Capture HD also sends `0xC6` (`wValue 0x0064`, `wIndex 0x0101`) with a 44-byte list of `[reg, bank|0x80, mask, 0]` entries. It appears to tell the bridge which receiver registers to watch for changes (AVI InfoFrame, timing) and report on the interrupt endpoint.
+
+## Interlaced input
+
+1080i sources produce fields marked with `XY = 0xC7` (field 1, active) and `0xEC` (field 1, blanking), alongside `0x80`/`0xAB` for field 0. bridge60 weaves the two fields into one 1080-line frame (1080i60 → 30 fps). Game Capture HD shows the same signal as "1080p30".
+
 ## Video stream
 
 After `SET_INTERFACE(0, alt 2)`, the isochronous IN endpoint 0x83 delivers a continuous byte stream. Packet boundaries carry no meaning and there are no per-packet headers. Zero-length packets fill idle time.
@@ -48,6 +69,7 @@ FF 00 00 XY   <width*2 bytes of YUY2: Y0 U Y1 V ...>   FF 00 00 XY   ...
 * `XY` is the standard timing-reference byte. Bit 6 = F (field), bit 5 = V (vertical blanking), bit 4 = H (EAV). Only SAV codes (H=0) were observed.
   * `0x80`: active line, field 0
   * `0xAB`: vertical blanking line
+  * `0xC7` / `0xEC`: same as above for field 1 (interlaced sources)
 * A frame is the run of active lines between blanking periods. At 1080p60 each line is `FF 00 00 80` + 3,840 bytes.
 * Colour is Rec.709 YCbCr 4:2:2, normally limited range (16–235).
 
@@ -59,7 +81,7 @@ Audio is interleaved into the same byte stream, even in the middle of a line:
 FF 00 FF NN   <NN*4 bytes>
 ```
 
-`NN` was always `02`: two stereo frames of signed 16-bit little-endian PCM at 48 kHz, roughly every 2.9 video lines. These packets must be removed from the video data before lines are reassembled. A line that contains one is 12 bytes longer on the wire.
+`NN` is the number of stereo frames that follow (2 or 3 observed): stereo frames of signed 16-bit little-endian PCM at 48 kHz, roughly every 2.9 video lines. These packets must be removed from the video data before lines are reassembled. A line that contains one is 12 bytes longer on the wire.
 
 ## Bandwidth
 

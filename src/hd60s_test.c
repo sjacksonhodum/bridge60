@@ -24,7 +24,7 @@ int main(int argc, char **argv) {
   hd60s_callbacks cb = {on_video, on_audio, on_log, NULL};
   hd60s *d = hd60s_start(&cb); if (!d) return 1;
   int prev = 0;
-  for (int i = 0; i < secs; i++) { sleep(1); fprintf(stderr, "fps=%d  %dx%d\n", frames - prev, W, H); prev = frames; }
+  for (int i = 0; i < secs; i++) { sleep(1); hd60s_poll_input(d); fprintf(stderr, "fps=%d  %dx%d\n", frames - prev, W, H); prev = frames; }
   hd60s_stop(d);
   wav_header(fa, audio_frames); fclose(fa);
   if (last) { snprintf(p, sizeof p, "%s/frame_%dx%d.yuyv", dir, W, H); FILE *f = fopen(p, "wb"); fwrite(last, 1, (size_t)W * H * 2, f); fclose(f); }

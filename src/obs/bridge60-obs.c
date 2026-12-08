@@ -15,7 +15,7 @@
 #include <unistd.h>
 #include "../hd60s.h"
 
-#define BRIDGE60_VERSION "0.1.0"
+#define BRIDGE60_VERSION "0.1.1"
 
 OBS_DECLARE_MODULE()
 OBS_MODULE_USE_DEFAULT_LOCALE("bridge60", "en-US")
@@ -41,7 +41,7 @@ static struct {
   hd60s *dev;
   char state[32];      // streaming | no_signal | no_device | disabled | starting
   char last_error[256];
-  uint64_t started_ns, last_frame_ns, frame_counter;
+  uint64_t started_ns, last_frame_ns, frame_counter, last_input_poll;
   double fps;
   uint64_t fps_frames, fps_t0;
   int out_w, out_h;
@@ -179,6 +179,8 @@ static void write_status(void) {
   obs_data_set_int(d, "input_width", st.width);
   obs_data_set_int(d, "input_height", st.height);
   obs_data_set_bool(d, "interlaced", st.interlaced);
+  static const char *cs[] = {"RGB", "YCbCr 4:2:2", "YCbCr 4:4:4", "YCbCr 4:2:0"};
+  obs_data_set_string(d, "input_colorspace", st.in_colorspace >= 0 && st.in_colorspace < 4 ? cs[st.in_colorspace] : "");
   obs_data_set_double(d, "fps", g.fps);
   obs_data_set_int(d, "output_width", g.out_w);
   obs_data_set_int(d, "output_height", g.out_h);
@@ -227,6 +229,8 @@ static void *manager(void *arg) {
         if (!g.dev) { set_state("no_device"); next_retry = now + 3000000000ULL; }
       }
       if (g.dev) set_state(os_gettime_ns() - g.last_frame_ns < 1000000000ULL ? "streaming" : "no_signal");
+      // Follow source changes (e.g. RGB console -> YCbCr camera) by re-reading the AVI InfoFrame.
+      if (g.dev && now - g.last_input_poll > 2000000000ULL) { hd60s_poll_input(g.dev); g.last_input_poll = now; }
     }
 
     // fps over the last ~second

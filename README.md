@@ -55,7 +55,7 @@ Menu bar icon → **Status…** shows the input format (e.g. `1920×1080, 60.00 
 | Game Capture HD (original), HD60 (non-S) | ❌ Not supported. These cards compress video to H.264 on the card using a different chip and protocol. Possible future work. |
 | HD60 Pro, 4K60 Pro (PCIe) | ❌ Not supported. |
 
-Inputs: progressive formats are supported and tested. 1080i is detected and woven, but untested. If you have a card or source that doesn't work, please [open an issue](https://github.com/sjacksonhodum/bridge60/issues) and include your OBS log (menu bar icon → *OBS Plugin* → *Show OBS Logs*).
+Inputs tested so far: 1080p60 RGB (Mac) and 1080i60 YCbCr 4:4:4 (HDMI microscope camera). The colour space and audio timing adapt to the source automatically. If you have a card or source that doesn't work, please [open an issue](https://github.com/sjacksonhodum/bridge60/issues) and include your OBS log (menu bar icon → *OBS Plugin* → *Show OBS Logs*).
 
 ## Want a Linux version?
 

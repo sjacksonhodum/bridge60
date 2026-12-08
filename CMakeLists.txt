@@ -5,7 +5,7 @@ if(APPLE)
   set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS")
 endif()
 
-project(bridge60 VERSION 0.1.0 LANGUAGES C)
+project(bridge60 VERSION 0.1.1 LANGUAGES C)
 set(CMAKE_C_STANDARD 11)
 
 option(BRIDGE60_BUILD_OBS_PLUGIN "Build the OBS plugin" ON)

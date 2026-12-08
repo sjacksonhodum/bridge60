@@ -63,6 +63,7 @@ struct B60Status: Decodable, Equatable {
     var pid: Int = 0
     var input_width = 0, input_height = 0
     var interlaced = false
+    var input_colorspace = ""
     var fps: Double = 0
     var output_width = 0, output_height = 0, output_fps = 0
     var audio_enabled = true
@@ -95,6 +96,7 @@ final class Bridge60: ObservableObject {
     @Published var pluginInstalledVersion: String? = nil
     @Published var launchAtLogin = SMAppService.mainApp.status == .enabled
     private var timer: Timer?
+    private var settingsMTime: Date? = try? Paths.settings.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
 
     init() {
         if !FileManager.default.fileExists(atPath: Paths.settings.path) { settings.save() }
@@ -105,6 +107,14 @@ final class Bridge60: ObservableObject {
     }
 
     func refresh() {
+        // Pick up settings edited elsewhere (OBS button, text editor, scripts) so we never
+        // overwrite them with a stale in-memory copy.
+        let mt = (try? Paths.settings.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+        if mt != settingsMTime {
+            settingsMTime = mt
+            let disk = B60Settings.load()
+            if disk != settings { settings = disk }
+        }
         // Keep idle cost near zero: only publish when a window is showing live numbers,
         // or when something the menu bar displays has changed.
         if let d = try? Data(contentsOf: Paths.status), let s = try? JSONDecoder().decode(B60Status.self, from: d) {
@@ -276,6 +286,7 @@ struct StatusView: View {
                     ? "\(s.input_width)×\(s.input_height), \(String(format: "%.2f", s.fps)) fps \(s.interlaced ? "interlaced" : "progressive")" : "—")
                 row("Output to OBS", live && s.state == "streaming"
                     ? "\(s.output_width)×\(s.output_height), \(s.output_fps) fps, YUY2 uncompressed" : "—")
+                row("Input color", live && !s.input_colorspace.isEmpty ? s.input_colorspace : "—")
                 row("Color range", b.settings.color_range == "expanded" ? "Expanded (0–255)" : "Standard (16–235)")
                 row("Audio", !b.settings.audio ? "Disabled" : (live ? "48 kHz stereo PCM" : "—"))
                 GridRow {

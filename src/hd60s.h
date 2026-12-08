@@ -34,7 +34,15 @@ typedef struct {
   uint64_t frames, bad_lines, audio_samples;
   int width, height, interlaced;
   int audio_peak; // max |sample| since the last call (0..32767)
+  int in_colorspace; // HD60S_CS_*, -1 if unknown
 } hd60s_stats;
+
+// HDMI input colour space, from the source's AVI InfoFrame.
+enum { HD60S_CS_RGB = 0, HD60S_CS_YUV422 = 1, HD60S_CS_YUV444 = 2, HD60S_CS_YUV420 = 3 };
+
+// Reads the input colour space and reprograms the card's colour converter if it changed.
+// Call every second or two while streaming (blocking: a few USB control transfers).
+int hd60s_poll_input(hd60s *dev);
 void hd60s_get_stats(hd60s *dev, hd60s_stats *out);
 
 #ifdef __cplusplus
