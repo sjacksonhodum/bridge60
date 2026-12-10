@@ -5,3 +5,5 @@ third_party/
 *.dylib
 hd60s_test
 capture/
+__pycache__/
+build-linux/

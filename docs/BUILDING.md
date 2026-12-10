@@ -34,23 +34,27 @@ ffmpeg -f rawvideo -pix_fmt yuyv422 -s 1920x1080 -i /tmp/frame_1920x1080.yuyv /t
 swift scripts/render-icons.swift "$PWD" && iconutil -c icns build/AppIcon.iconset -o menubar/AppIcon.icns
 ```
 
-## Linux (experimental, untested)
+## Linux
 
-Not officially supported yet. [Request Linux support](https://github.com/sjacksonhodum/bridge60/issues/new?template=linux-support.yml) to help it happen.
+Use the installer, which handles dependencies, the build, the per-user install and the udev rule. See [LINUX.md](LINUX.md):
 
 ```sh
-sudo apt install cmake libusb-1.0-0-dev libobs-dev   # or your distro's equivalents
-cmake -S . -B build && cmake --build build
-sudo cmake --install build
+./scripts/install-linux.sh
 ```
 
-You'll also need a udev rule so your user can open the device:
+To build manually, you need a C compiler, CMake 3.20+, pkg-config and the libusb-1.0 headers:
 
-```
-SUBSYSTEM=="usb", ATTR{idVendor}=="0fd9", ATTR{idProduct}=="005e", MODE="0666"
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+# -> build/obs-plugin/bridge60/{bin/64bit/bridge60.so,data/,VERSION}  (OBS per-user plugin layout)
+# -> build/hd60s-test
+cp -R build/obs-plugin/bridge60 ~/.config/obs-studio/plugins/
 ```
 
-There's no menu bar app on Linux yet. Settings live in `~/.config/bridge60/settings.json`, and the plugin writes `status.json` next to it.
+The plugin doesn't link against libobs: OBS resolves its symbols at load time, just like on macOS. It uses your installed OBS headers (`/usr/include/obs`) if present, or downloads OBS 31.0.0's. The tray app (`linux/bridge60-tray.py`) is plain Python and needs PyQt6, PySide6 or PyQt5.
+
+For a system-wide install (packagers), see the Packaging section in [LINUX.md](LINUX.md#packaging).
 
 ## Layout
 
@@ -59,5 +63,7 @@ There's no menu bar app on Linux yet. Settings live in `~/.config/bridge60/setti
 | `src/hd60s.c/.h` | Core driver: init, isochronous streaming, BT.656/audio parser (portable C + libusb) |
 | `src/init_seq.h` | Recorded init sequence (generated) |
 | `src/obs/bridge60-obs.c` | OBS source plugin; reads `settings.json`, writes `status.json` |
-| `menubar/` | SwiftUI menu bar app |
+| `menubar/` | SwiftUI menu bar app (macOS) |
+| `linux/` | Tray app (Python/Qt), udev rule, desktop entry, icons |
+| `scripts/install-linux.sh` | Linux installer (deps, build, per-user install, udev rule) |
 | `tools/` | USB call logger and log-to-sequence converter used for reverse engineering |

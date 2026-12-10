@@ -5,7 +5,11 @@ if(APPLE)
   set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS")
 endif()
 
-project(bridge60 VERSION 0.1.2 LANGUAGES C)
+if(POLICY CMP0169)
+  cmake_policy(SET CMP0169 OLD) # FetchContent_Populate for header-only downloads
+endif()
+
+project(bridge60 VERSION 0.2.0 LANGUAGES C)
 set(CMAKE_C_STANDARD 11)
 
 option(BRIDGE60_BUILD_OBS_PLUGIN "Build the OBS plugin" ON)
@@ -47,17 +51,39 @@ if(BRIDGE60_BUILD_OBS_PLUGIN)
   add_library(bridge60 MODULE src/obs/bridge60-obs.c)
   target_link_libraries(bridge60 PRIVATE hd60s m)
 
-  if(APPLE)
-    # Headers only; libobs symbols are resolved by OBS at load time, which lets one
-    # universal binary work in both Apple Silicon and Intel builds of OBS.
-    set(OBS_VERSION "31.0.0" CACHE STRING "OBS headers to build against")
-    FetchContent_Declare(obs URL https://github.com/obsproject/obs-studio/archive/refs/tags/${OBS_VERSION}.tar.gz)
+  # libobs headers. Symbols are resolved by OBS at load time (no link against libobs), so one
+  # binary works with any recent OBS: the universal macOS bundle runs in both Apple Silicon and
+  # Intel OBS, and on Linux no libobs development package is needed. System headers are used
+  # when present (Linux distro packages ship them); otherwise they are downloaded.
+  set(OBS_VERSION "31.0.0" CACHE STRING "OBS headers to download if none are installed")
+  if(NOT APPLE)
+    find_path(OBS_SYSTEM_INCLUDE obs-module.h PATH_SUFFIXES obs)
+  endif()
+  if(OBS_SYSTEM_INCLUDE AND EXISTS ${OBS_SYSTEM_INCLUDE}/obsconfig.h)
+    message(STATUS "bridge60: using installed libobs headers in ${OBS_SYSTEM_INCLUDE}")
+    target_include_directories(bridge60 PRIVATE ${OBS_SYSTEM_INCLUDE})
+    # OBS 32+ headers include <simde/...> from a system package that distros often treat as
+    # build-only. It's header-only, so fetch it if missing.
+    find_path(SIMDE_INCLUDE simde/x86/sse2.h)
+    if(NOT SIMDE_INCLUDE)
+      FetchContent_Declare(simde URL https://github.com/simd-everywhere/simde/archive/refs/tags/v0.8.2.tar.gz DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+      FetchContent_GetProperties(simde)
+      if(NOT simde_POPULATED)
+        FetchContent_Populate(simde)
+      endif()
+      target_include_directories(bridge60 PRIVATE ${simde_SOURCE_DIR})
+    endif()
+  else()
+    FetchContent_Declare(obs URL https://github.com/obsproject/obs-studio/archive/refs/tags/${OBS_VERSION}.tar.gz DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
     FetchContent_GetProperties(obs)
     if(NOT obs_POPULATED)
       FetchContent_Populate(obs)
     endif()
     configure_file(cmake/obsconfig.h.in ${CMAKE_BINARY_DIR}/obs-include/obsconfig.h COPYONLY)
     target_include_directories(bridge60 PRIVATE ${obs_SOURCE_DIR}/libobs ${CMAKE_BINARY_DIR}/obs-include)
+  endif()
+
+  if(APPLE)
     target_link_options(bridge60 PRIVATE -undefined dynamic_lookup)
     set_target_properties(bridge60 PROPERTIES
       BUNDLE TRUE
@@ -72,11 +98,27 @@ if(BRIDGE60_BUILD_OBS_PLUGIN)
       COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_SOURCE_DIR}/data/locale/en-US.ini $<TARGET_BUNDLE_CONTENT_DIR:bridge60>/Resources/locale/
       COMMAND codesign --force --sign - $<TARGET_BUNDLE_DIR:bridge60>)
   else()
-    find_package(libobs REQUIRED)
-    target_link_libraries(bridge60 PRIVATE OBS::libobs)
-    set_target_properties(bridge60 PROPERTIES PREFIX "")
+    # bridge60.so with only libobs left undefined; keep everything else local to the module.
+    set_target_properties(bridge60 PROPERTIES PREFIX "" C_VISIBILITY_PRESET hidden)
+    # Staged in OBS's per-user plugin layout: <plugins>/bridge60/bin/64bit/bridge60.so + data/.
+    set(STAGE ${CMAKE_BINARY_DIR}/obs-plugin/bridge60)
+    set_target_properties(bridge60 PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${STAGE}/bin/64bit)
+    add_custom_command(TARGET bridge60 POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/data ${STAGE}/data)
+    file(WRITE ${STAGE}/VERSION "${PROJECT_VERSION}\n") # read by the tray app
+
+    # System-wide install for distro packagers (the install script does a per-user install).
     include(GNUInstallDirs)
-    install(TARGETS bridge60 LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}/obs-plugins)
-    install(DIRECTORY data/ DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/obs/obs-plugins/bridge60)
+    set(BRIDGE60_OBS_PLUGIN_DIR "${CMAKE_INSTALL_LIBDIR}/obs-plugins" CACHE STRING "Where OBS looks for system plugins")
+    set(BRIDGE60_OBS_DATA_DIR "${CMAKE_INSTALL_DATAROOTDIR}/obs/obs-plugins/bridge60" CACHE STRING "Plugin data dir")
+    install(TARGETS bridge60 LIBRARY DESTINATION ${BRIDGE60_OBS_PLUGIN_DIR})
+    install(DIRECTORY data/ DESTINATION ${BRIDGE60_OBS_DATA_DIR})
+    install(TARGETS hd60s-test RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    install(PROGRAMS linux/bridge60-tray.py DESTINATION ${CMAKE_INSTALL_BINDIR} RENAME bridge60)
+    install(FILES linux/60-bridge60.rules DESTINATION ${CMAKE_INSTALL_PREFIX}/lib/udev/rules.d)
+    install(FILES linux/com.bridge60.tray.desktop DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/applications)
+    install(FILES linux/icons/bridge60.png DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/256x256/apps)
+    install(FILES linux/icons/bridge60.svg DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/scalable/apps)
+    install(DIRECTORY linux/icons/ DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/bridge60/icons)
   endif()
 endif()

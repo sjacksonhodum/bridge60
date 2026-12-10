@@ -15,7 +15,7 @@
 #include <unistd.h>
 #include "../hd60s.h"
 
-#define BRIDGE60_VERSION "0.1.2"
+#define BRIDGE60_VERSION "0.2.0"
 
 OBS_DECLARE_MODULE()
 OBS_MODULE_USE_DEFAULT_LOCALE("bridge60", "en-US")
@@ -288,20 +288,26 @@ static void *manager(void *arg) {
 
 static const char *src_name(void *u) { (void)u; return "Elgato HD60 S (bridge60)"; }
 
+struct b60_source { obs_source_t *source; };
+
 static void *src_create(obs_data_t *settings, obs_source_t *source) {
   (void)settings;
+  struct b60_source *ctx = bzalloc(sizeof *ctx);
+  ctx->source = source;
   pthread_mutex_lock(&g.mx);
   if (g.nsources < 8) { g.auto_deint[g.nsources] = false; g.sources[g.nsources++] = source; }
   pthread_mutex_unlock(&g.mx);
   os_event_signal(g.wake);
-  return source;
+  return ctx;
 }
 
 static void src_destroy(void *data) {
+  struct b60_source *ctx = data;
   pthread_mutex_lock(&g.mx);
   for (int i = 0; i < g.nsources; i++)
-    if (g.sources[i] == data) { --g.nsources; g.sources[i] = g.sources[g.nsources]; g.auto_deint[i] = g.auto_deint[g.nsources]; g.auto_deint[g.nsources] = false; break; }
+    if (g.sources[i] == ctx->source) { --g.nsources; g.sources[i] = g.sources[g.nsources]; g.auto_deint[i] = g.auto_deint[g.nsources]; g.auto_deint[g.nsources] = false; break; }
   pthread_mutex_unlock(&g.mx);
+  bfree(ctx);
   os_event_signal(g.wake);
 }
 
@@ -313,8 +319,14 @@ static bool open_settings_clicked(obs_properties_t *props, obs_property_t *p, vo
     (void)system(cmd.array); dstr_free(&cmd);
   }
 #else
-  struct dstr cmd = {0}; dstr_printf(&cmd, "xdg-open \"%s\" &", g.settings_path.array);
-  (void)system(cmd.array); dstr_free(&cmd);
+  // The tray app if it's installed (it brings up its Settings window), else the JSON in an editor.
+  // Inside Flatpak OBS the host's bridge60 isn't visible, so this falls back to xdg-open (portal).
+  struct dstr cmd = {0};
+  dstr_printf(&cmd, "(B=$(command -v bridge60 || echo \"$HOME/.local/bin/bridge60\"); "
+                    "if [ -x \"$B\" ]; then \"$B\" --settings; else xdg-open \"%s\"; fi) >/dev/null 2>&1 &",
+              g.settings_path.array);
+  if (system(cmd.array) != 0) blog(LOG_WARNING, "[bridge60] couldn't open settings");
+  dstr_free(&cmd);
 #endif
   return false;
 }
@@ -359,6 +371,9 @@ bool obs_module_load(void) {
   pthread_create(&g.thread, NULL, manager, NULL);
   obs_register_source(&bridge60_source);
   blog(LOG_INFO, "[bridge60] loaded v%s, support dir %s", BRIDGE60_VERSION, g.dir.array);
+#ifdef __linux__
+  blog(LOG_WARNING, "[bridge60] Linux support is EXPERIMENTAL and untested on real hardware");
+#endif
   return true;
 }
 

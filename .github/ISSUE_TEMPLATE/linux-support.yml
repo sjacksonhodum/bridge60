@@ -1,13 +1,13 @@
-name: 🐧 I want a Linux version
-description: Vote for Linux support. With enough requests it will be added.
-title: "Linux support request"
-labels: ["linux", "feature request"]
+name: 🐧 Linux report
+description: Tried the Linux beta (or want it on your distro)? Tell us how it went.
+title: "Linux: <distro> - <works / doesn't work>"
+labels: ["linux"]
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks! Linux support gets built once enough people ask for it.
-        **If an issue like this already exists, please 👍 it instead of opening a new one.**
+        Thanks for trying bridge60 on Linux! Reports of it *working* are just as useful as bug reports.
+        Please paste the `[bridge60]` lines from your OBS log (Help → Log Files → View Current Log).
   - type: input
     id: distro
     attributes:
@@ -29,7 +29,23 @@ body:
         - Other (please describe below)
     validations:
       required: true
+  - type: dropdown
+    id: result
+    attributes:
+      label: Did it work?
+      options:
+        - "Yes, video and audio work"
+        - "Partly (describe below)"
+        - "No"
+        - "Haven't tried yet; requesting support for my distro"
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: "[bridge60] lines from the OBS log, and output of `hd60s-test 5 /tmp/hd60s`"
+      render: text
   - type: textarea
     id: notes
     attributes:
-      label: Anything else? (what you'd use it for, willing to help test, etc.)
+      label: Anything else? (input source/resolution, desktop environment, Flatpak or native OBS, etc.)

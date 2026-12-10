@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=bridge60
+GenericName=HD60 S capture for OBS
+Comment=Status and settings for the bridge60 OBS plugin (Elgato HD60 S)
+Exec=bridge60
+Icon=bridge60
+Terminal=false
+Categories=AudioVideo;Video;Utility;
+Keywords=elgato;hd60;capture;obs;hdmi;
+StartupNotify=false

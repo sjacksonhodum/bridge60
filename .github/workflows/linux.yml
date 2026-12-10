@@ -1,0 +1,34 @@
+name: Linux build
+on:
+  push:
+  pull_request:
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: ubuntu-24.04, runner: ubuntu-24.04, container: "" }
+          - { name: arch, runner: ubuntu-24.04, container: "archlinux:latest" }
+          - { name: fedora, runner: ubuntu-24.04, container: "fedora:latest" }
+          - { name: ubuntu-arm64, runner: ubuntu-24.04-arm, container: "" }
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    container: ${{ matrix.container }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependencies
+        run: |
+          if command -v pacman >/dev/null; then pacman -Syu --noconfirm --needed base-devel cmake pkgconf libusb obs-studio python-pyqt6
+          elif command -v dnf >/dev/null; then dnf install -y gcc make cmake pkgconf-pkg-config libusb1-devel python3-pyqt6
+          else sudo apt-get update && sudo apt-get install -y build-essential cmake pkg-config libusb-1.0-0-dev python3-pyqt6; fi
+      - name: Build
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build -j4
+          test -f build/obs-plugin/bridge60/bin/64bit/bridge60.so
+          nm -D --defined-only build/obs-plugin/bridge60/bin/64bit/bridge60.so | grep -q obs_module_load
+      - name: Tray app syntax
+        run: python3 -m py_compile linux/bridge60-tray.py
+      - name: Installer syntax
+        run: sh -n scripts/install-linux.sh

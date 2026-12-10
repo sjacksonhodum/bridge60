@@ -1,4 +1,4 @@
-// hd60s: userspace driver for the Elgato Game Capture HD60 S on macOS (libusb).
+// hd60s: userspace driver for the Elgato Game Capture HD60 S on macOS and Linux (libusb).
 //
 // Protocol (reverse engineered from Game Capture HD 2.11.14 USB traces):
 //  * Control: vendor requests on EP0. 0xC0/0x5066 = I2C bridge, 0xC0/0x509C = bridge
@@ -350,6 +350,27 @@ static void *event_thread(void *arg) {
   return NULL;
 }
 
+// Like libusb_open_device_with_vid_pid, but reports why opening failed (e.g. EACCES on Linux).
+static int open_device(hd60s *d) {
+  libusb_device **list;
+  ssize_t n = libusb_get_device_list(d->ctx, &list);
+  if (n < 0) return (int)n;
+  int r = LIBUSB_ERROR_NOT_FOUND;
+  for (ssize_t i = 0; i < n; i++) {
+    struct libusb_device_descriptor dd;
+    if (libusb_get_device_descriptor(list[i], &dd) || dd.idVendor != VID || dd.idProduct != PID) continue;
+    r = libusb_open(list[i], &d->h);
+    if (r == 0) {
+      int speed = libusb_get_device_speed(list[i]);
+      if (speed > 0 && speed < LIBUSB_SPEED_SUPER)
+        logf_(d, "warning: HD60 S is on a USB 2 port; it needs USB 3 for 1080p60");
+      break;
+    }
+  }
+  libusb_free_device_list(list, 1);
+  return r;
+}
+
 hd60s *hd60s_start(const hd60s_callbacks *cb) {
   hd60s *d = calloc(1, sizeof *d);
   if (cb) d->cb = *cb;
@@ -359,13 +380,25 @@ hd60s *hd60s_start(const hd60s_callbacks *cb) {
   pthread_mutex_init(&d->ctl_mx, NULL);
   if (getenv("HD60S_DUMP")) d->dump = fopen(getenv("HD60S_DUMP"), "wb");
   if (libusb_init(&d->ctx)) { logf_(d, "libusb_init failed"); goto fail; }
-  d->h = libusb_open_device_with_vid_pid(d->ctx, VID, PID);
-  if (!d->h) { logf_(d, "HD60 S not found (is Game Capture HD still running?)"); goto fail; }
+  int r = open_device(d);
+  if (r == LIBUSB_ERROR_NOT_FOUND) { logf_(d, "HD60 S not found (is it plugged in?)"); goto fail; }
+  if (r == LIBUSB_ERROR_ACCESS) {
+#ifdef __linux__
+    logf_(d, "HD60 S open failed: permission denied (install the udev rule: see docs/LINUX.md)");
+#else
+    logf_(d, "HD60 S open failed: permission denied");
+#endif
+    goto fail;
+  }
+  if (r) { logf_(d, "HD60 S open failed: %s", libusb_error_name(r)); goto fail; }
+#ifdef __linux__
+  libusb_set_auto_detach_kernel_driver(d->h, 1); // harmless if no kernel driver is bound
+#endif
   int cfg = 0;
   libusb_get_configuration(d->h, &cfg);
   if (cfg != 1) libusb_set_configuration(d->h, 1);
-  int r = libusb_claim_interface(d->h, 0);
-  if (r) { logf_(d, "claim interface 0 failed: %s (close Game Capture HD)", libusb_error_name(r)); goto fail; }
+  r = libusb_claim_interface(d->h, 0);
+  if (r) { logf_(d, "claim interface 0 failed: %s (is another app using the HD60 S?)", libusb_error_name(r)); goto fail; }
   libusb_claim_interface(d->h, 1);
 
   logf_(d, "running init sequence (%zu steps)...", (size_t)HD60S_INIT_COUNT);
@@ -396,6 +429,7 @@ fail:
 
 void hd60s_get_stats(hd60s *d, hd60s_stats *s) {
   memset(s, 0, sizeof *s);
+  s->in_colorspace = -1;
   if (!d) return;
   s->frames = d->frames_out; s->bad_lines = d->bad_lines; s->audio_samples = d->audio_samples;
   s->width = d->last_width; s->height = d->last_height; s->interlaced = d->interlaced;

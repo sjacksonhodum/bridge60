@@ -1,0 +1,4 @@
+# bridge60: let the logged-in user open the Elgato Game Capture HD60 S (0fd9:005e) over USB.
+# TAG+="uaccess" grants access to the active local session (systemd-logind / elogind).
+# MODE="0666" covers distros without logind (Void/runit, Alpine, Gentoo/OpenRC, ...).
+SUBSYSTEM=="usb", ATTR{idVendor}=="0fd9", ATTR{idProduct}=="005e", MODE="0666", TAG+="uaccess"

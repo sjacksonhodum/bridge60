@@ -51,3 +51,23 @@ for s in [1, 2] {
 // Logo for the status window header (white; tinted in SwiftUI).
 try! png(NSSize(width: 180, height: 147), scale: 2) { r in logo.draw(in: r) }.write(to: res.appendingPathComponent("Logo@2x.png"))
 print("ok")
+
+// Linux tray app icons (linux/icons): app icon, tray icons for dark and light panels, logos.
+let lin = root.appendingPathComponent("linux/icons")
+try! FileManager.default.createDirectory(at: lin, withIntermediateDirectories: true)
+let appIcon = NSImage(contentsOf: iconset.appendingPathComponent("icon_256x256@2x.png"))!
+try! png(NSSize(width: 256, height: 256)) { r in appIcon.draw(in: r) }.write(to: lin.appendingPathComponent("bridge60.png"))
+for (name, color) in [("tray-light", NSColor.white), ("tray-dark", NSColor.black)] {
+    // Square canvas (tray hosts expect it), logo centred.
+    try! png(NSSize(width: 64, height: 64)) { r in
+        let w = r.width * 0.96, h = w / la
+        let lr = CGRect(x: (r.width - w) / 2, y: (r.height - h) / 2, width: w, height: h)
+        logo.draw(in: lr)
+        color.set(); r.fill(using: .sourceAtop)
+    }.write(to: lin.appendingPathComponent("\(name).png"))
+}
+for (name, color) in [("logo-light", NSColor.white), ("logo-dark", NSColor.black)] {
+    try! png(NSSize(width: 180, height: 147), scale: 2) { r in logo.draw(in: r); color.set(); r.fill(using: .sourceAtop) }
+        .write(to: lin.appendingPathComponent("\(name).png"))
+}
+print("linux icons ok")
