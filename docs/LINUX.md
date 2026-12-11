@@ -1,9 +1,8 @@
-# bridge60 on Linux (experimental, not ready for use)
+# bridge60 on Linux
 
 The same driver and OBS plugin as on macOS, plus a tray app in place of the menu bar app. It works on any x86_64 or ARM64 distro with OBS Studio 30 or later, whether OBS is a distro package or the Flatpak.
 
-> [!WARNING]
-> **Linux support is experimental and untested on real hardware. Do not use it yet.** It has only been verified in containers (build, install, and loading into OBS). Wait until testing with an actual HD60 S on Linux is complete and this notice is removed.
+> Tested with a real HD60 S on CachyOS (Arch-based), and the installer is tested on Arch, Ubuntu 24.04, Debian 12 and Fedora 43. Other distros should work too: please [report how it goes](https://github.com/sjacksonhodum/bridge60/issues/new?template=linux-support.yml), working or not.
 
 ## Install
 

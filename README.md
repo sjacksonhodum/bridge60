@@ -5,11 +5,11 @@
   </picture>
 </p>
 
-<h3 align="center">Use your Elgato HD60 S directly in OBS on macOS, no Game Capture HD needed (Linux in development).</h3>
+<h3 align="center">Use your Elgato HD60 S directly in OBS on macOS and Linux, no Game Capture HD needed.</h3>
 
 ---
 
-**bridge60** is an open-source macOS (Linux support is in development) driver for the **Elgato Game Capture HD60 S**. It talks to the card over USB and puts its video and audio straight into OBS as a normal source. You don't need Elgato's Game Capture HD app running, and you don't need to screen-capture its preview window.
+**bridge60** is an open-source macOS and Linux driver for the **Elgato Game Capture HD60 S**. It talks to the card over USB and puts its video and audio straight into OBS as a normal source. You don't need Elgato's Game Capture HD app running, and you don't need to screen-capture its preview window.
 
 * **Native OBS source:** "Elgato HD60 S (bridge60)", with HDMI audio included.
 * **Full quality:** the HD60 S sends uncompressed 1080p60 YUV 4:2:2, and bridge60 passes it to OBS untouched. There's no extra compression step and no screen-capture lag.
@@ -17,7 +17,7 @@
 * **Menu bar app:** live status (e.g. `1080p60`), settings, and one-click install, update and uninstall of the OBS plugin.
 * **Light:** about 25 MB of RAM for the driver and ~12% of one CPU core at 1080p60 (it's moving 250 MB/s of raw video). The menu bar app idles at ~1% CPU.
 * **Universal:** native on Apple Silicon and Intel Macs.
-* **Linux (experimental, untested, do not use yet):** the same plugin for any distro, native or Flatpak OBS, with a tray app. See [docs/LINUX.md](docs/LINUX.md).
+* **Linux:** the same plugin for any distro, native or Flatpak OBS, with a tray app. See [docs/LINUX.md](docs/LINUX.md).
 
 ## Install
 
@@ -59,10 +59,7 @@ Menu bar icon → **Status…** shows the input format (e.g. `1920×1080, 60.00 
 
 Inputs tested so far: 1080p60 RGB (Mac) and 1080i60 YCbCr 4:4:4 (HDMI microscope camera). The colour space and audio timing adapt to the source automatically. If you have a card or source that doesn't work, please [open an issue](https://github.com/sjacksonhodum/bridge60/issues) and include your OBS log (menu bar icon → *OBS Plugin* → *Show OBS Logs*).
 
-## Linux (experimental, not ready for use)
-
-> [!WARNING]
-> **Linux support is experimental and untested on real hardware. Do not use it yet.** It has only been verified in containers (build, install, and loading into OBS). Wait until testing with an actual HD60 S on Linux is complete and this notice is removed.
+## Linux
 
 
 ```sh
@@ -71,7 +68,7 @@ git clone https://github.com/sjacksonhodum/bridge60.git && cd bridge60 && ./scri
 
 The installer handles Arch/CachyOS, Debian/Ubuntu, Fedora, openSUSE, Void, Alpine, Solus and Gentoo. It builds the plugin, installs it for native and/or Flatpak OBS, adds the udev rule for USB access, and installs the **bridge60** tray app (status, settings, plugin updates). Full guide and troubleshooting: [docs/LINUX.md](docs/LINUX.md).
 
-Linux support is new and hasn't had much hardware testing yet. **[Tell us how it went](https://github.com/sjacksonhodum/bridge60/issues/new?template=linux-support.yml)**, whether it worked or not, along with your distro.
+Tested with a real HD60 S on CachyOS, and the installer is tested on Arch, Ubuntu, Debian and Fedora. Linux support is new, so **[tell us how it went](https://github.com/sjacksonhodum/bridge60/issues/new?template=linux-support.yml)**, whether it worked or not, along with your distro.
 
 Have a different legacy capture card? [Request support for it here](https://github.com/sjacksonhodum/bridge60/issues/new?template=card-support.yml).
 

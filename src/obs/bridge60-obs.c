@@ -371,9 +371,6 @@ bool obs_module_load(void) {
   pthread_create(&g.thread, NULL, manager, NULL);
   obs_register_source(&bridge60_source);
   blog(LOG_INFO, "[bridge60] loaded v%s, support dir %s", BRIDGE60_VERSION, g.dir.array);
-#ifdef __linux__
-  blog(LOG_WARNING, "[bridge60] Linux support is EXPERIMENTAL and untested on real hardware");
-#endif
   return true;
 }
 

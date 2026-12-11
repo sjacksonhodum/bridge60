@@ -87,10 +87,7 @@ install_deps() {
   esac
 }
 
-bold "bridge60 for Linux (EXPERIMENTAL)"
-warn "Linux support is untested on real hardware and not ready for use yet."
-warn "Continue only if you are helping test it. Press Ctrl+C to cancel, or Enter to continue."
-if [ -t 0 ] && [ "${BRIDGE60_YES:-}" != 1 ]; then read -r _; fi
+bold "bridge60 for Linux"
 if [ "$(id -u)" -eq 0 ] && [ -n "${SUDO_USER:-}" ]; then
   die "run this as your normal user, not with sudo (it asks for root only when needed)"
 fi

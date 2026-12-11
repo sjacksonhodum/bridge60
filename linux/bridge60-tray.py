@@ -1,7 +1,5 @@
 #!/usr/bin/env python3
-"""EXPERIMENTAL - Linux support is untested on real hardware; do not use until testing is complete.
-
-bridge60 tray app for Linux: status, settings and plugin management for the bridge60 OBS plugin.
+"""bridge60 tray app for Linux: status, settings and plugin management for the bridge60 OBS plugin.
 
 Like the macOS menu bar app, it never touches USB. The OBS plugin owns the HD60 S; this app talks
 to it through two files in the bridge60 config directory:
@@ -741,11 +739,6 @@ class WelcomeWindow(QtWidgets.QWidget):
         m.setWordWrap(True)
         m.setAlignment(Qt.AlignmentFlag.AlignCenter)
         v.addWidget(m)
-        warn = QtWidgets.QLabel("⚠ Linux support is experimental and still being tested. Expect problems.")
-        warn.setWordWrap(True)
-        warn.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        warn.setStyleSheet("color: #ff9f0a;")
-        v.addWidget(warn)
         line = QtWidgets.QFrame(); line.setFrameShape(QtWidgets.QFrame.Shape.HLine)
         v.addWidget(line)
         self.steps = QtWidgets.QLabel()
