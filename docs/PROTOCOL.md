@@ -60,6 +60,12 @@ With the RGB matrix on a YCbCr source, black (16,128,128) is converted as R=128 
 
 After streaming starts, Game Capture HD also sends `0xC6` (`wValue 0x0064`, `wIndex 0x0101`) with a 44-byte list of `[reg, bank|0x80, mask, 0]` entries. It appears to tell the bridge which receiver registers to watch for changes (AVI InfoFrame, timing) and report on the interrupt endpoint.
 
+## HDMI out (TV passthrough)
+
+The HDMI OUT port is driven by an ITE IT66121 transmitter at I2C `0x9A` (reads `0x9B`). The card's microcontroller configures it without help from the host. Useful registers: `0x04` bit 3 = video held in reset, `0x0E` bit 6 = TV connected and bit 5 = TV powered, `0xC1` bit 0 = mute (black picture).
+
+Game Capture HD takes the transmitter over and mutes it during init. The recorded init has `0xC1 = 1` eight times but never `0xC1 = 0`, so replaying it left the TV black until the card was replugged (#2). bridge60 therefore skips every `0x9A` write. The finding that the host can leave this chip alone comes from [Kusqqq/hd60s-linux-driver](https://github.com/Kusqqq/hd60s-linux-driver).
+
 ## Interlaced input
 
 1080i sources produce fields marked with `XY = 0xC7` (field 1, active) and `0xEC` (field 1, blanking), alongside `0x80`/`0xAB` for field 0. bridge60 weaves the two fields into one 1080-line frame (1080i60 → 30 fps). Game Capture HD shows the same signal as "1080p30".

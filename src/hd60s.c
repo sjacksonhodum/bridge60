@@ -66,6 +66,7 @@ struct hd60s {
   uint64_t frames_out, bad_lines;
   int in_colorspace;   // HD60S_CS_* of the HDMI input, -1 = unknown
   int csc_applied;     // which matrix is loaded (-1 = none yet)
+  int tx_logged, tx_logs; // last HDMI OUT state logged, and how many times
   int audio_param;     // chip 0xD4 reg 0x002A: audio packing interval (timing dependent)
   uint64_t lines_total; // all SAV codes seen (active + blanking lines)
   uint64_t cal_t0, cal_samples0, cal_lines0;
@@ -254,6 +255,26 @@ static int rx_read(hd60s *d, uint8_t bank, uint8_t reg) {
   return v;
 }
 
+// The HDMI OUT port (TV passthrough) is driven by an ITE IT66121 transmitter at I2C 0x9A (reads
+// 0x9B). The card's own microcontroller sets it up, so bridge60 only looks at it, for the log.
+static int tx_read(hd60s *d, uint8_t reg) {
+  uint8_t sel[3] = {0x9b, 0x01, reg}, v = 0;
+  if (libusb_control_transfer(d->h, 0x40, 0xc0, 0x5066, 0, sel, 3, 500) != 3) return -1;
+  if (libusb_control_transfer(d->h, 0xc0, 0xc0, 0x5066, 0, &v, 1, 500) != 1) return -1;
+  return v;
+}
+
+static void log_hdmi_out(hd60s *d) {
+  int rst = tx_read(d, 0x04), st = tx_read(d, 0x0e), mute = tx_read(d, 0xc1);
+  if (rst < 0 || st < 0 || mute < 0) return;
+  int key = (st & 0x60) << 16 | rst << 8 | mute; // 0x0E bit 6 = TV connected, bit 5 = TV powered
+  if (key == d->tx_logged || d->tx_logs >= 20) return;
+  d->tx_logged = key; d->tx_logs++;
+  logf_(d, "HDMI out: TV %s, picture %s (04=%02x 0e=%02x c1=%02x)",
+        !(st & 0x40) ? "not connected" : st & 0x20 ? "connected" : "connected but off",
+        mute & 1 ? "muted" : rst & 0x08 ? "off" : "on", rst, st, mute);
+}
+
 // Colour-space converter settings (bank 0, regs 0x92-0xA4, plus reg 0x03), taken from
 // Game Capture HD traces. RGB sources get an RGB->YCbCr matrix; YCbCr sources get identity.
 static const uint8_t CSC_RGB[19] = {0x40, 0x08, 0x02, 0x03, 0x65, 0x7e, 0x28, 0x78, 0xb9, 0x0b,
@@ -335,6 +356,7 @@ int hd60s_poll_input(hd60s *d) {
     }
   }
   calibrate_audio(d);
+  log_hdmi_out(d);
   pthread_mutex_unlock(&d->ctl_mx);
   return d->in_colorspace;
 }
@@ -347,6 +369,9 @@ static int run_init(hd60s *d) {
   for (size_t i = 0; i < HD60S_INIT_COUNT; i++) {
     const hd60s_op *op = &HD60S_INIT[i];
     if (op->delay_us) usleep(op->delay_us);
+    // Leave the HDMI OUT transmitter (0x9A) alone. The recording mutes it (reg 0xC1 = 1) and ends
+    // before Game Capture HD unmutes it, which left the TV black until the card was replugged.
+    if (op->val == 0x5066 && op->type == 0x40 && !strncmp(op->hex, "9a", 2)) continue;
     if (op->op == 'A') {
       int r = libusb_set_interface_alt_setting(d->h, 0, op->type);
       if (r) { logf_(d, "set alt %d failed: %s", op->type, libusb_error_name(r)); return -1; }
@@ -397,6 +422,7 @@ hd60s *hd60s_start(const hd60s_callbacks *cb) {
   if (cb) d->cb = *cb;
   d->frame = calloc(1, (size_t)MAX_W * 2 * MAX_H);
   d->in_colorspace = -1; d->csc_applied = HD60S_CS_RGB; // the recorded init loads the RGB matrix
+  d->tx_logged = -1;
   d->audio_param = 0x6e;                                 // value in the recorded (1080p60) init
   pthread_mutex_init(&d->ctl_mx, NULL);
   if (getenv("HD60S_DUMP")) d->dump = fopen(getenv("HD60S_DUMP"), "wb");
