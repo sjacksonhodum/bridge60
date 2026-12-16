@@ -15,7 +15,7 @@
 #include <unistd.h>
 #include "../hd60s.h"
 
-#define BRIDGE60_VERSION "0.2.0"
+#define BRIDGE60_VERSION "0.2.1"
 
 OBS_DECLARE_MODULE()
 OBS_MODULE_USE_DEFAULT_LOCALE("bridge60", "en-US")

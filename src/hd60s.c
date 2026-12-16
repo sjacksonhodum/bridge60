@@ -295,13 +295,34 @@ static void calibrate_audio(hd60s *d) {
   }
 }
 
+// Works out the input colour space. The receiver (MStar MST3367) keeps packet-received flags in
+// bank 2 reg 0x0B (bit 3 = AVI InfoFrame seen) and the InfoFrame's data bytes from reg 0x48 on
+// (0x48 = byte 1: bits 6:5 = Y1:Y0; bit 7 is the chip's own flag). Bank 1 reg 0x01 bit 2 is set
+// for HDMI and clear for DVI, which has no InfoFrames and is always RGB.
+// Returns HD60S_CS_*, or -1 if it can't tell right now (keep the current setting).
+static int read_colorspace(hd60s *d, int *flags, int *db1) {
+  int link = rx_read(d, 1, 0x01);
+  *flags = rx_read(d, 2, 0x0b);
+  *db1 = rx_read(d, 2, 0x48);
+  if (link < 0 || *flags < 0 || *db1 < 0) return -1;
+  if (*flags & 0x08) {
+    int cs = (*db1 >> 5) & 3;
+    return cs == HD60S_CS_YUV420 ? -1 : cs; // the HD60 S can't receive 4:2:0: a bad read
+  }
+  return link & 0x04 ? -1 : HD60S_CS_RGB;
+}
+
 int hd60s_poll_input(hd60s *d) {
   if (!d) return -1;
   pthread_mutex_lock(&d->ctl_mx);
-  int db1 = rx_read(d, 2, 0x0b); // AVI InfoFrame data byte 1: bits 6:5 = Y1:Y0
-  int cs = db1 < 0 ? -1 : (db1 >> 5) & 3;
-  if (cs != d->in_colorspace) logf_(d, "AVI InfoFrame byte 1 = %d -> input %s", db1, cs_name(cs));
+  int flags, db1, cs = read_colorspace(d, &flags, &db1);
+  if (cs >= 0 && cs != d->in_colorspace) { // changed: read again, in case the source is mid-switch
+    usleep(20000);
+    if (read_colorspace(d, &flags, &db1) != cs) cs = -1;
+  }
   if (cs >= 0) {
+    if (cs != d->in_colorspace)
+      logf_(d, "HDMI input is %s (packets %02x, AVI byte 1 %02x)", cs_name(cs), flags, db1);
     d->in_colorspace = cs;
     int want = cs == HD60S_CS_RGB ? HD60S_CS_RGB : HD60S_CS_YUV444;
     if (want != d->csc_applied) {
@@ -309,13 +330,13 @@ int hd60s_poll_input(hd60s *d) {
       int err = rx_write(d, 0x00, 0x00);
       for (int i = 0; i < 19 && !err; i++) err = rx_write(d, 0x92 + i, m[i]);
       if (!err) err = rx_write(d, 0x03, want == HD60S_CS_RGB ? 0xc8 : 0xc0);
-      if (!err) { d->csc_applied = want; logf_(d, "HDMI input is %s (AVI %02x), colour converter set", cs_name(cs), db1); }
+      if (!err) { d->csc_applied = want; logf_(d, "colour converter set for %s", want == HD60S_CS_RGB ? "RGB" : "YCbCr"); }
       else logf_(d, "failed to set colour converter");
     }
   }
   calibrate_audio(d);
   pthread_mutex_unlock(&d->ctl_mx);
-  return cs;
+  return d->in_colorspace;
 }
 
 static int hexval(char c) { return c <= '9' ? c - '0' : (c | 32) - 'a' + 10; }

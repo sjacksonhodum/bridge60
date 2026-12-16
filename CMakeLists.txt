@@ -9,7 +9,7 @@ if(POLICY CMP0169)
   cmake_policy(SET CMP0169 OLD) # FetchContent_Populate for header-only downloads
 endif()
 
-project(bridge60 VERSION 0.2.0 LANGUAGES C)
+project(bridge60 VERSION 0.2.1 LANGUAGES C)
 set(CMAKE_C_STANDARD 11)
 
 option(BRIDGE60_BUILD_OBS_PLUGIN "Build the OBS plugin" ON)

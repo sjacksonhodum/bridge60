@@ -46,7 +46,15 @@ The recorded init was captured with an RGB 1080p60 source, and two settings depe
 | RGB | `c8` | `40` | RGB→YCbCr matrix `08 02 03 65 7e 28 78 b9 0b 65 79 d6 7f 45 01 27 08 02` |
 | YCbCr | `c0` | `62` | identity `10 00 00 00 00 00 00 00 10 00 00 00 00 00 00 00 10 00` |
 
-The input type comes from the source's AVI InfoFrame, stored at bank 2 regs `0x0B`–`0x0E` (`0x0B` = data byte 1; bits 6:5 = `00` RGB, `01` 4:2:2, `10` 4:4:4). With the RGB matrix on a YCbCr source, black (16,128,128) is converted as R=128 G=16 B=128, so the picture turns purple.
+The receiver is an MStar MST3367. The input type comes from the source's AVI InfoFrame:
+
+| Bank, reg | Meaning |
+|---|---|
+| 2, `0x0B` | packet-received flags; bit 3 = AVI InfoFrame seen. **Not** InfoFrame data |
+| 2, `0x48`… | AVI InfoFrame data bytes 1…; in `0x48`, bits 6:5 = `00` RGB, `01` 4:2:2, `10` 4:4:4 (bit 7 is a chip flag) |
+| 1, `0x01` | bit 2 = HDMI; clear = DVI (no InfoFrames, always RGB) |
+
+With the RGB matrix on a YCbCr source, black (16,128,128) is converted as R=128 G=16 B=128, so the picture turns purple. With the identity matrix on an RGB source, black (0,0,0) is read as Y=0 Cb=0 Cr=0, so black turns green and white turns pink. bridge60 0.1.1 to 0.2.0 read the colour space from `0x0B` by mistake, which did exactly that on sources like the Switch 2.
 
 **Audio packing interval.** Chip `0xD4`, 16-bit register `0x002A` (written as `0x5066` OUT `[D4 00 2A val]`), sets how often the bridge inserts audio into the stream. Game Capture HD writes `0x6E` for 1080p60 and `0x37` for 1080i60. With the wrong value, audio arrives at a multiple of the real rate (e.g. 24 kHz). The delivered rate is inversely proportional to the value, so bridge60 measures the sample rate every 2 s and rescales the value until it lands on 48 or 44.1 kHz.
 
