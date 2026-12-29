@@ -6,7 +6,7 @@ These notes were reverse engineered from Elgato Game Capture HD 2.11.14 on macOS
 
 | | |
 |---|---|
-| USB ID | `0fd9:005e` ("Game Capture HD60 S") |
+| USB ID | `0fd9:005e` ("Game Capture HD60 S"); some units report `0fd9:0074` and behave the same |
 | Speed | USB 3.0 SuperSpeed (5 Gb/s) |
 | Class | vendor specific (`ff/00/00`), so no macOS driver binds to it |
 | Config | 1 configuration, 2 interfaces |

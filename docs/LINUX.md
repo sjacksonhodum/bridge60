@@ -59,9 +59,9 @@ If that works but OBS doesn't, the problem is in the plugin or OBS setup, not US
 
 ## Troubleshooting
 
-**"permission denied (install the udev rule)" or `LIBUSB_ERROR_ACCESS`.** The udev rule isn't active yet. Unplug and replug the card. Check with `ls -l /dev/bus/usb/$(lsusb -d 0fd9:005e | awk '{print $2"/"substr($4,1,3)}')`: it should be `crw-rw-rw-`, or have a `+` for your user's ACL.
+**"permission denied (install the udev rule)" or `LIBUSB_ERROR_ACCESS`.** The udev rule isn't active yet. Unplug and replug the card. Check with `ls -l /dev/bus/usb/$( (lsusb -d 0fd9:005e; lsusb -d 0fd9:0074) | awk '{print $2"/"substr($4,1,3)}')`: it should be `crw-rw-rw-`, or have a `+` for your user's ACL.
 
-**"HD60 S not found".** Check `lsusb -d 0fd9:005e`. If there's no output, try another cable or port.
+**"HD60 S not found".** Check `lsusb -d 0fd9:005e` (or `lsusb -d 0fd9:0074` on some units). If there's no output, try another cable or port.
 
 **USB 2 warning, or a black screen at 1080p60.** The card needs a USB 3 port (blue, or marked SS). Run `lsusb -t` and look for `5000M` on the card's line.
 

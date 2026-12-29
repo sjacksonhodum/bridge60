@@ -1,4 +1,4 @@
-// hd60s: userspace driver for the Elgato Game Capture HD60 S (0fd9:005e) on macOS.
+// hd60s: userspace driver for the Elgato Game Capture HD60 S (0fd9:005e / 0fd9:0074) on macOS.
 #pragma once
 #include <stdint.h>
 #include <stddef.h>

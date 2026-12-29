@@ -27,7 +27,8 @@
 #endif
 
 #define VID 0x0fd9
-#define PID 0x005e
+// Product IDs seen on HD60 S units (hardware revisions; same protocol). See issue #3.
+static const uint16_t PIDS[] = { 0x005e, 0x0074 };
 #define EP_VIDEO 0x83
 #define ISO_PKT 32768
 #define ISO_PKTS_PER_XFER 32
@@ -404,7 +405,10 @@ static int open_device(hd60s *d) {
   int r = LIBUSB_ERROR_NOT_FOUND;
   for (ssize_t i = 0; i < n; i++) {
     struct libusb_device_descriptor dd;
-    if (libusb_get_device_descriptor(list[i], &dd) || dd.idVendor != VID || dd.idProduct != PID) continue;
+    if (libusb_get_device_descriptor(list[i], &dd) || dd.idVendor != VID) continue;
+    int known = 0;
+    for (size_t k = 0; k < sizeof PIDS / sizeof *PIDS; k++) known |= dd.idProduct == PIDS[k];
+    if (!known) continue;
     r = libusb_open(list[i], &d->h);
     if (r == 0) {
       int speed = libusb_get_device_speed(list[i]);

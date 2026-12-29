@@ -147,7 +147,7 @@ fi
 # ------------------------------------------------------------------ checks
 bold "Checks"
 if have lsusb; then
-  if lsusb -d 0fd9:005e >/dev/null 2>&1; then info "HD60 S detected on USB"; else warn "HD60 S not detected (plug it into a USB 3 port)"; fi
+  if lsusb -d 0fd9:005e >/dev/null 2>&1 || lsusb -d 0fd9:0074 >/dev/null 2>&1; then info "HD60 S detected on USB"; else warn "HD60 S not detected (plug it into a USB 3 port)"; fi
 fi
 [ "$FOUND_OBS" = 1 ] || warn "OBS not found; install OBS Studio (package or Flathub), then rerun this script"
 case ":$PATH:" in *":$BIN:"*) ;; *) warn "$BIN is not on your PATH; run the tray app as $BIN/bridge60" ;; esac

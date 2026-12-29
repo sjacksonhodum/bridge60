@@ -52,7 +52,7 @@ Menu bar icon → **Status…** shows the input format (e.g. `1920×1080, 60.00 
 
 | Device | Status |
 |---|---|
-| **Elgato Game Capture HD60 S** (USB `0fd9:005e`) | ✅ Supported. Tested at 1080p60. |
+| **Elgato Game Capture HD60 S** (USB `0fd9:005e` or `0fd9:0074`) | ✅ Supported. Tested at 1080p60. |
 | HD60 S+, HD60 X, Cam Link 4K, 4K60 S+, 4K X | Not needed: these are standard UVC devices and already work in OBS's built-in *Video Capture Device* source. |
 | Game Capture HD (original), HD60 (non-S) | ❌ Not supported. These cards compress video to H.264 on the card using a different chip and protocol. Possible future work. |
 | HD60 Pro, 4K60 Pro (PCIe) | ❌ Not supported. |
