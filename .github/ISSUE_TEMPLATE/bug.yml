@@ -11,16 +11,17 @@ body:
   - type: input
     id: env
     attributes:
-      label: macOS version, Mac model (Apple Silicon / Intel), OBS version
+      label: Computer running OBS, and OBS version
+      placeholder: "e.g. macOS 26.2 on M1 MacBook Air, OBS 32.0 / CachyOS (KDE), OBS 32.0 Flatpak"
     validations:
       required: true
   - type: input
     id: source
     attributes:
-      label: What's plugged into the HD60 S, and at what resolution?
+      label: What's plugged into the HD60 S, and at what resolution? Is a TV plugged into its HDMI out?
   - type: textarea
     id: log
     attributes:
       label: OBS log
-      description: Menu bar icon → OBS Plugin → Show OBS Logs. Paste the lines containing [bridge60], or attach the whole file.
+      description: "macOS: menu bar icon → OBS Plugin → Show OBS Logs. Linux: OBS → Help → Log Files → View Current Log. Paste the lines containing [bridge60], or attach the whole file."
       render: text
